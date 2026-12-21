@@ -44,6 +44,16 @@
 #include <slurm/slurmdb.h>
 #include <stdint.h>
 
+/* Slurm 26.11 moved job_info_t.exit_code and slurmdb_job_rec_t.exitcode into
+ * job_exit_rc.exit_code (still the raw wait(2) status; Slurm errors are in .rc) */
+#if SLURM_VERSION_NUMBER >= SLURM_VERSION_NUM(26,11,0)
+#define JOB_INFO_EXIT_CODE(job) ((job)->job_exit_rc.exit_code)
+#define DB_JOB_EXIT_CODE(job) ((job)->job_exit_rc.exit_code)
+#else
+#define JOB_INFO_EXIT_CODE(job) ((job)->exit_code)
+#define DB_JOB_EXIT_CODE(job) ((job)->exitcode)
+#endif
+
 #define	INJECT_ENVVAR_COUNT 4
 
 
@@ -421,7 +431,7 @@ slurmdrmaa_job_update_status( fsd_job_t *self )
 				case JOB_COMPLETE:
 					fsd_log_debug(("interpreting as DRMAA_PS_DONE"));
 					self->state = DRMAA_PS_DONE;
-					self->exit_status = subtask->exit_code;
+					self->exit_status = JOB_INFO_EXIT_CODE(subtask);
 					fsd_log_debug(("exit_status = %d -> %d", self->exit_status, WEXITSTATUS(self->exit_status)));
 					break;
 				case JOB_CANCELLED:
@@ -450,7 +460,7 @@ slurmdrmaa_job_update_status( fsd_job_t *self )
 #endif
 					fsd_log_debug(("interpreting as DRMAA_PS_FAILED"));
 					self->state = DRMAA_PS_FAILED;
-					self->exit_status = subtask->exit_code;
+					self->exit_status = JOB_INFO_EXIT_CODE(subtask);
 					fsd_log_debug(("exit_status = %d -> %d", self->exit_status, WEXITSTATUS(self->exit_status)));
 					break;
 				default: /*unknown state */
@@ -552,8 +562,8 @@ slurmdrmaa_job_on_missing( fsd_job_t *self )
 					fsd_log_info(( "Job not found in accounting." ));
 				} else {
 					do {
-						fsd_log_info(( "Job found in accounting with exit code %d", job->exitcode ));
-						self->exit_status = job->exitcode;
+						fsd_log_info(( "Job found in accounting with exit code %d", DB_JOB_EXIT_CODE(job) ));
+						self->exit_status = DB_JOB_EXIT_CODE(job);
 						if (self->exit_status == 0)
 							self->state = DRMAA_PS_DONE;
 						else
@@ -663,8 +673,12 @@ slurmdrmaa_job_create(
 	const char *const *vector;
 	const char *volatile job_category = "default";
 	
+#if SLURM_VERSION_NUMBER < SLURM_VERSION_NUM(26,11,0)
 	job_desc->user_id = getuid();
 	job_desc->group_id = getgid();
+#endif
+	/* Slurm 26.11+: user_id/group_id are gone. slurm_init_job_desc_msg() leaves
+	 * target_user at NOBODY, so slurmctld uses the authenticated uid/gid. */
 
 	job_desc->env_size = 0;
 	
